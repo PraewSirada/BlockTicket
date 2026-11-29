@@ -1,414 +1,291 @@
-
-import { useEffect, useMemo, useState } from "react";
-import { BrowserProvider, Contract, formatEther } from "ethers";
-import { CONTRACT_ADDRESS, CONTRACT_ABI } from "./contract";
+import { useEffect, useRef, useState } from "react";
 import {
-  Ticket, Wallet, Search, CalendarDays, MapPin,
-  ArrowUpRight, ArrowRight, X, Menu, Sparkles,
-  ShieldCheck, Zap, CheckCircle2, Clock3,
-  Music2, ExternalLink
+  BrowserProvider, Contract, JsonRpcProvider, MaxUint256, ZeroAddress, formatEther,
+} from "ethers";
+import { CONTRACT_ADDRESS, CONTRACT_ABI, SEPOLIA_CHAIN_ID, SEPOLIA_RPC_URL } from "./contract";
+import {
+  Ticket, Wallet, Search, ArrowUpRight, ArrowRight, X, Menu, Sparkles,
+  ShieldCheck, Zap, CheckCircle2, ExternalLink,
 } from "lucide-react";
 import "./App.css";
 
-// ข้อมูลตัวอย่างสำหรับออกแบบเว็บไซต์
-// ต่อไปสามารถเปลี่ยนเป็นข้อมูลจาก Smart Contract
-const events = [
-  {
-    id: 1,
-    title: "NEON NIGHTS FESTIVAL",
-    category: "Music",
-    date: "DEC 12, 2026",
-    location: "Bangkok, Thailand",
-    price: "0.001",
-    available: 120,
-    image:
-      "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&w=1200&q=85",
-    featured: true,
-  },
-  {
-    id: 2,
-    title: "ELECTRIC DREAMS",
-    category: "Music",
-    date: "DEC 18, 2026",
-    location: "Bangkok, Thailand",
-    price: "0.002",
-    available: 80,
-    image:
-      "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=1200&q=85",
-  },
-  {
-    id: 3,
-    title: "AFTER DARK ART SHOW",
-    category: "Art",
-    date: "DEC 22, 2026",
-    location: "Bangkok, Thailand",
-    price: "0.0015",
-    available: 65,
-    image:
-      "https://images.unsplash.com/photo-1577083552431-6e5fd01aa342?auto=format&fit=crop&w=1200&q=85",
-  },
-  {
-    id: 4,
-    title: "WEB3 FUTURE SUMMIT",
-    category: "Technology",
-    date: "JAN 09, 2027",
-    location: "Bangkok, Thailand",
-    price: "0.001",
-    available: 200,
-    image:
-      "https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1200&q=85",
-  },
-  {
-    id: 5,
-    title: "MIDNIGHT FREQUENCY",
-    category: "Music",
-    date: "JAN 16, 2027",
-    location: "Bangkok, Thailand",
-    price: "0.0025",
-    available: 45,
-    image:
-      "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?auto=format&fit=crop&w=1200&q=85",
-  },
-  {
-    id: 6,
-    title: "CREATIVE UNIVERSE",
-    category: "Art",
-    date: "JAN 23, 2027",
-    location: "Bangkok, Thailand",
-    price: "0.001",
-    available: 150,
-    image:
-      "https://images.unsplash.com/photo-1531058020387-3be344556be6?auto=format&fit=crop&w=1200&q=85",
-  },
-];
+const readProvider = new JsonRpcProvider(SEPOLIA_RPC_URL, SEPOLIA_CHAIN_ID);
+const readContract = new Contract(CONTRACT_ADDRESS, CONTRACT_ABI, readProvider);
 
-const categories = ["All Events", "Music", "Art", "Technology"];
+async function readEvents() {
+  const count = await readContract.eventCount();
+  const events = [];
+  for (let id = 1n; id <= count; id++) {
+    const event = await readContract.events(id);
+    events.push({
+      id: id.toString(),
+      title: event.name,
+      price: formatEther(event.price),
+      available: event.totalTickets - event.soldTickets,
+    });
+  }
+  return events;
+}
+
+async function readWalletTickets(address) {
+  const count = await readContract.ticketCount();
+  const tickets = [];
+  const eventNames = new Map();
+  for (let id = 1n; id <= count; id++) {
+    const ticket = await readContract.tickets(id);
+    if (ticket.buyer.toLowerCase() !== address.toLowerCase()) continue;
+    if (!eventNames.has(ticket.eventId)) {
+      const event = await readContract.events(ticket.eventId);
+      eventNames.set(ticket.eventId, event.name);
+    }
+    tickets.push({
+      id: id.toString(),
+      eventId: ticket.eventId.toString(),
+      eventName: eventNames.get(ticket.eventId),
+      used: ticket.used,
+    });
+  }
+  return tickets;
+}
 
 function App() {
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All Events");
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [activePage, setActivePage] = useState("events");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-const [blockchainEvents, setBlockchainEvents] = useState([]);
-const [eventsLoading, setEventsLoading] = useState(false);
-
-async function loadBlockchainEvents() {
-  if (!window.ethereum) {
-    alert("กรุณาเปิดเว็บไซต์ด้วยเบราว์เซอร์ที่มี MetaMask");
-    return;
-  }
-
-  setEventsLoading(true);
-
-  try {
-    const provider = new BrowserProvider(window.ethereum);
-    const network = await provider.getNetwork();
-
-    if (network.chainId !== 11155111n) {
-      alert("กรุณาเปลี่ยนเครือข่ายเป็น Sepolia");
-      return;
-    }
-
-    const contract = new Contract(
-      CONTRACT_ADDRESS,
-      CONTRACT_ABI,
-      provider
-    );
-
-    const count = await contract.eventCount();
-    const result = [];
-
-    for (let id = 1n; id <= count; id++) {
-      const event = await contract.events(id);
-
-     
-result.push({
-  id: Number(id),
-  title: event.name,
-  price: formatEther(event.price),
-  available: Number(event.totalTickets - event.soldTickets),
-  totalTickets: Number(event.totalTickets),
-  soldTickets: Number(event.soldTickets),
-
-  // ข้อมูลประกอบการแสดงผล ไม่ได้มาจาก Blockchain
-  category: "Music",
-  date: "DEC 12, 2026",
-  location: "Bangkok, Thailand",
-  
-image:
-  "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&w=1200&q=85",
-
-  featured: true,
-});
-
-    }
-
-    setBlockchainEvents(result);
-    console.log("Blockchain Events:", result);
-  } catch (error) {
-    console.error("Load events error:", error);
-    alert("ไม่สามารถโหลดข้อมูลอีเวนต์จาก Blockchain ได้");
-  } finally {
-    setEventsLoading(false);
-  }
-}
-
-
-  // จะเชื่อม MetaMask จริงในขั้นตอน Blockchain
-  const [walletAddress, setWalletAddress] = useState(null);
+  const [events, setEvents] = useState([]);
+  const [eventsLoading, setEventsLoading] = useState(true);
+  const [eventsError, setEventsError] = useState("");
+  const [eventsVersion, setEventsVersion] = useState(0);
+  const [walletAddress, setWalletAddress] = useState("");
+  const [walletMessage, setWalletMessage] = useState("");
+  const [connecting, setConnecting] = useState(false);
   const [myTickets, setMyTickets] = useState([]);
-const [ticketsLoading, setTicketsLoading] = useState(false);
+  const [ticketsLoading, setTicketsLoading] = useState(true);
+  const [ticketsError, setTicketsError] = useState("");
+  const [ticketsVersion, setTicketsVersion] = useState(0);
+  const [verifyTicketId, setVerifyTicketId] = useState("");
+  const [verifyResult, setVerifyResult] = useState(null);
+  const [verifyLoading, setVerifyLoading] = useState(false);
+  const [buying, setBuying] = useState(false);
+  const purchaseInProgress = useRef(false);
+  const [purchaseMessage, setPurchaseMessage] = useState("");
+  const [transactionHash, setTransactionHash] = useState("");
+  const modal = useRef(null);
 
-const [verifyTicketId, setVerifyTicketId] = useState("");
-const [verifyResult, setVerifyResult] = useState(null);
-const [verifyLoading, setVerifyLoading] = useState(false);
+  const filteredEvents = events.filter((event) =>
+    event.title.toLowerCase().includes(search.trim().toLowerCase())
+  );
+  const shortAddress = walletAddress && `${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}`;
 
-  const filteredEvents = useMemo(() => {
-    return blockchainEvents.filter((event) => {
-      
-const matchesCategory =
-  category === "All Events" || event.category === category;
-
-const matchesSearch =
-  `${event.title} ${event.location ?? ""} ${event.category ?? ""}`
-    .toLowerCase()
-    .includes(search.toLowerCase());
-
-
-      return matchesCategory && matchesSearch;
+  useEffect(() => {
+    let current = true;
+    readEvents().then((result) => {
+      if (current) setEvents(result);
+    }).catch((error) => {
+      console.error(error);
+      if (current) setEventsError("The Sepolia contract could not be read. Check your connection and try again.");
+    }).finally(() => {
+      if (current) setEventsLoading(false);
     });
-  }, [search, category, blockchainEvents]);
-useEffect(() => {
-  loadBlockchainEvents();
-}, []);
-  const shortAddress = walletAddress
-    ? `${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}`
-    : null;
+    return () => { current = false; };
+  }, [eventsVersion]);
 
-    useEffect(() => {
-  if (activePage === "tickets" && walletAddress) {
-    loadMyTickets();
+  useEffect(() => {
+    const wallet = window.ethereum;
+    if (!wallet) return;
+    let current = true;
+    function updateAccounts(accounts) {
+      if (!current) return;
+      setWalletAddress(accounts[0] || "");
+      setTicketsError("");
+      setMyTickets([]);
+      setTicketsLoading(true);
+      setTicketsVersion((version) => version + 1);
+    }
+    function handleChainChange(chainId) {
+      setWalletMessage(Number(chainId) === SEPOLIA_CHAIN_ID ? "" : "Select Sepolia in MetaMask before buying.");
+    }
+    wallet.request({ method: "eth_accounts" }).then(updateAccounts).catch(console.error);
+    wallet.on?.("accountsChanged", updateAccounts);
+    wallet.on?.("chainChanged", handleChainChange);
+    return () => {
+      current = false;
+      wallet.removeListener?.("accountsChanged", updateAccounts);
+      wallet.removeListener?.("chainChanged", handleChainChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activePage !== "tickets" || !walletAddress) return;
+    let current = true;
+    readWalletTickets(walletAddress).then((result) => {
+      if (current) setMyTickets(result);
+    }).catch((error) => {
+      console.error(error);
+      if (current) setTicketsError("Unable to load your tickets from Sepolia.");
+    }).finally(() => {
+      if (current) setTicketsLoading(false);
+    });
+    return () => { current = false; };
+  }, [activePage, walletAddress, ticketsVersion]);
+
+  useEffect(() => {
+    if (selectedEvent) modal.current?.showModal();
+  }, [selectedEvent]);
+
+  function refreshEvents() {
+    setEventsLoading(true);
+    setEventsError("");
+    setEventsVersion((version) => version + 1);
   }
-}, [activePage, walletAddress]);
+
+  function refreshTickets() {
+    setTicketsLoading(true);
+    setTicketsError("");
+    setTicketsVersion((version) => version + 1);
+  }
 
   function navigate(page) {
+    if (page === "tickets" && page !== activePage) refreshTickets();
     setActivePage(page);
     setMobileMenuOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  
-async function connectWallet() {
-  if (!window.ethereum) {
-    alert("กรุณาติดตั้ง MetaMask ก่อนใช้งาน");
-    return;
-  }
-
-  try {
-    const provider = new BrowserProvider(window.ethereum);
-
-    const accounts = await provider.send(
-      "eth_requestAccounts",
-      []
-    );
-
-    if (!accounts.length) {
-      alert("ไม่พบบัญชี Wallet");
-      return;
-    }
-
-    const network = await provider.getNetwork();
-
-    if (network.chainId !== 11155111n) {
-      alert("กรุณาเปลี่ยน MetaMask เป็น Sepolia Testnet");
-      return;
-    }
-
-    setWalletAddress(accounts[0]);
-  } catch (error) {
-    console.error("MetaMask connection error:", error);
-    alert("ไม่สามารถเชื่อมต่อ MetaMask ได้: " + error.message);
-  }
-}
-
-
-  
-async function buyTicket(event) {
-  if (!window.ethereum) {
-    alert("กรุณาติดตั้ง MetaMask ก่อนซื้อบัตร");
-    return;
-  }
-
-  try {
-    const provider = new BrowserProvider(window.ethereum);
-    await provider.send("eth_requestAccounts", []);
-
-    const network = await provider.getNetwork();
-
-    if (network.chainId !== 11155111n) {
-      alert("กรุณาเปลี่ยน MetaMask เป็น Sepolia Testnet");
-      return;
-    }
-
-    const signer = await provider.getSigner();
-
-    const contract = new Contract(
-      CONTRACT_ADDRESS,
-      CONTRACT_ABI,
-      signer
-    );
-
-    const onchainEvent = await contract.events(event.id);
-
-    const price = onchainEvent.price;
-
-    if (onchainEvent.soldTickets >= onchainEvent.totalTickets) {
-      alert("บัตรสำหรับอีเวนต์นี้จำหน่ายหมดแล้ว");
-      return;
-    }
-
-    const confirmed = window.confirm(
-      `ยืนยันการซื้อบัตร ${event.title}\n` +
-      `ราคา ${event.price} SepoliaETH\n` +
-      `ระบบจะเปิด MetaMask เพื่อยืนยันธุรกรรม`
-    );
-
-    if (!confirmed) return;
-
-    const tx = await contract.buyTicket(event.id, {
-      value: price,
-    });
-
-    alert("ส่งธุรกรรมแล้ว กรุณารอการยืนยันบน Sepolia");
-
-    await tx.wait();
-
-    alert("ซื้อบัตรสำเร็จแล้ว!");
-    setSelectedEvent(null);
-    await loadBlockchainEvents();
-
-  } catch (error) {
-    console.error("Buy Ticket Error:", error);
-
-    if (error.code === "ACTION_REJECTED" || error.code === 4001) {
-      alert("ยกเลิกการซื้อบัตรแล้ว");
-    } else {
-      alert("ซื้อบัตรไม่สำเร็จ: " + (error.shortMessage || error.message));
-    }
-  }
-}
-
-async function loadMyTickets() {
-  if (!window.ethereum || !walletAddress) {
-    setMyTickets([]);
-    return;
-  }
-
-  setTicketsLoading(true);
-
-  try {
-    const provider = new BrowserProvider(window.ethereum);
-    const network = await provider.getNetwork();
-
-    if (network.chainId !== 11155111n) {
-      throw new Error("กรุณาเปลี่ยนเป็น Sepolia Testnet");
-    }
-
-    const contract = new Contract(
-      CONTRACT_ADDRESS,
-      CONTRACT_ABI,
-      provider
-    );
-
-    const count = await contract.ticketCount();
-    const results = [];
-
-    for (let id = 1n; id <= count; id++) {
-      const ticket = await contract.tickets(id);
-
-      if (ticket.buyer.toLowerCase() === walletAddress.toLowerCase()) {
-        const eventInfo = await contract.events(ticket.eventId);
-
-        results.push({
-          id: Number(id),
-          eventId: Number(ticket.eventId),
-          eventName: eventInfo.name,
-          price: formatEther(eventInfo.price),
-          used: ticket.used,
-        });
-      }
-    }
-
-    setMyTickets(results);
-  } catch (error) {
-    console.error("Load My Tickets Error:", error);
-    setMyTickets([]);
-  } finally {
-    setTicketsLoading(false);
-  }
-}
-async function handleVerifyTicket() {
-  setVerifyResult(null);
-
-  const id = verifyTicketId.trim();
-
-  if (!/^[1-9]\d*$/.test(id)) {
-    alert("กรุณากรอก Ticket ID เป็นตัวเลขที่มากกว่า 0");
-    return;
-  }
-
-  setVerifyLoading(true);
-
-  try {
+  async function connectWallet() {
     if (!window.ethereum) {
-      throw new Error("กรุณาติดตั้ง MetaMask");
-    }
-
-    const provider = new BrowserProvider(window.ethereum);
-    const network = await provider.getNetwork();
-
-    if (network.chainId !== 11155111n) {
-      throw new Error("กรุณาเปลี่ยนเครือข่ายเป็น Sepolia Testnet");
-    }
-
-    const contract = new Contract(
-      CONTRACT_ADDRESS,
-      CONTRACT_ABI,
-      provider
-    );
-
-    const ticket = await contract.tickets(BigInt(id));
-
-    if (ticket.buyer === "0x0000000000000000000000000000000000000000") {
-      setVerifyResult({ found: false });
+      setWalletMessage("Install MetaMask to connect your wallet.");
       return;
     }
 
-    const eventInfo = await contract.events(ticket.eventId);
-
-    setVerifyResult({
-      found: true,
-      id,
-      eventName: eventInfo.name,
-      buyer: ticket.buyer,
-      used: ticket.used
-    });
-
-  } catch (error) {
-    console.error("Verify Ticket Error:", error);
-    alert("ตรวจสอบบัตรไม่สำเร็จ: " + (error.shortMessage || error.message));
-  } finally {
-    setVerifyLoading(false);
+    setConnecting(true);
+    setWalletMessage("");
+    try {
+      const provider = new BrowserProvider(window.ethereum);
+      const accounts = await provider.send("eth_requestAccounts", []);
+      if (!accounts.length) throw new Error("No wallet account is available.");
+      setWalletAddress(accounts[0]);
+      const network = await provider.getNetwork();
+      if (network.chainId !== BigInt(SEPOLIA_CHAIN_ID)) {
+        setWalletMessage("Select Sepolia in MetaMask before buying.");
+      }
+    } catch (error) {
+      setWalletMessage(error.shortMessage || error.message);
+    } finally {
+      setConnecting(false);
+    }
   }
-}
+
+  function closeEvent() {
+    if (!purchaseInProgress.current) setSelectedEvent(null);
+  }
+
+  async function buyTicket(event) {
+    if (purchaseInProgress.current) return;
+    if (!window.ethereum) {
+      setPurchaseMessage("Install MetaMask to purchase a ticket.");
+      return;
+    }
+
+    purchaseInProgress.current = true;
+    setBuying(true);
+    setTransactionHash("");
+    setPurchaseMessage("Checking ticket availability…");
+    try {
+      const provider = new BrowserProvider(window.ethereum);
+      const network = await provider.getNetwork();
+      if (network.chainId !== BigInt(SEPOLIA_CHAIN_ID)) {
+        throw new Error("Select the Sepolia network in MetaMask and try again.");
+      }
+
+      const signer = await provider.getSigner();
+      setWalletAddress(await signer.getAddress());
+      const contract = new Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+      const currentEvent = await contract.events(event.id);
+      if (currentEvent.soldTickets >= currentEvent.totalTickets) {
+        setSelectedEvent({ ...event, available: 0n });
+        refreshEvents();
+        throw new Error("This event is sold out.");
+      }
+      const price = formatEther(currentEvent.price);
+      if (price !== event.price) {
+        setSelectedEvent({ ...event, price });
+        refreshEvents();
+        throw new Error("The ticket price changed. Review the new price before buying.");
+      }
+
+      setPurchaseMessage("Approve the purchase in MetaMask.");
+      const transaction = await contract.buyTicket(event.id, { value: currentEvent.price });
+      setTransactionHash(transaction.hash);
+      setPurchaseMessage("Transaction submitted. Waiting for a Sepolia confirmation…");
+      let receipt;
+      try {
+        receipt = await transaction.wait();
+      } catch (error) {
+        if (error.code !== "TRANSACTION_REPLACED") throw error;
+        setTransactionHash(error.replacement.hash);
+        if (error.cancelled) throw new Error("The purchase transaction was replaced or cancelled.", { cause: error });
+        receipt = error.receipt;
+      }
+      if (receipt?.status !== 1) throw new Error("The transaction did not succeed.");
+      const purchase = receipt.logs
+        .filter((log) => log.address.toLowerCase() === CONTRACT_ADDRESS.toLowerCase())
+        .map((log) => contract.interface.parseLog(log))
+        .find((log) => log?.name === "TicketPurchased");
+      setPurchaseMessage(purchase
+        ? `Purchase confirmed. Ticket #${purchase.args.ticketId} is in My Tickets.`
+        : "Purchase confirmed. Open My Tickets to find your ticket ID.");
+      setSelectedEvent(null);
+      refreshEvents();
+      refreshTickets();
+    } catch (error) {
+      setPurchaseMessage(error.code === "ACTION_REJECTED"
+        ? "Purchase cancelled in MetaMask."
+        : error.shortMessage || error.message);
+    } finally {
+      purchaseInProgress.current = false;
+      setBuying(false);
+    }
+  }
+
+  async function handleVerifyTicket(event) {
+    event.preventDefault();
+    const id = verifyTicketId.trim();
+    if (!/^\d{1,78}$/.test(id) || BigInt(id) === 0n || BigInt(id) > MaxUint256) {
+      setVerifyResult({ status: "Enter a valid positive ticket ID." });
+      return;
+    }
+
+    setVerifyLoading(true);
+    setVerifyResult(null);
+    try {
+      const ticket = await readContract.tickets(BigInt(id));
+      if (ticket.buyer === ZeroAddress) {
+        setVerifyResult({ status: "Ticket not found" });
+        return;
+      }
+
+      const eventInfo = await readContract.events(ticket.eventId);
+      setVerifyResult({
+        status: ticket.used ? "Ticket already used" : "Valid ticket",
+        id: BigInt(id).toString(),
+        buyer: ticket.buyer,
+        eventName: eventInfo.name,
+      });
+    } catch (error) {
+      console.error(error);
+      setVerifyResult({ status: "Unable to verify the ticket. Try again." });
+    } finally {
+      setVerifyLoading(false);
+    }
+  }
 
   return (
     <div className="app">
-      <div className="announcement">
+      <div className="announcement" role="status">
         <Sparkles size={14} />
-        THE FUTURE OF EVENT TICKETING IS ONCHAIN
+        ETHEREUM SEPOLIA TESTNET
         <Sparkles size={14} />
       </div>
 
@@ -447,19 +324,31 @@ async function handleVerifyTicket() {
         </nav>
 
         <div className="nav-actions">
-          <button className="wallet-btn" onClick={connectWallet}>
+          <button className="wallet-btn" onClick={connectWallet} disabled={connecting}>
             <Wallet size={17} />
-            {shortAddress || "Connect Wallet"}
+            {connecting ? "Connecting…" : shortAddress || "Connect Wallet"}
           </button>
           <button
             className="mobile-toggle"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-label="Toggle menu"
+            aria-expanded={mobileMenuOpen}
           >
             {mobileMenuOpen ? <X /> : <Menu />}
           </button>
         </div>
       </header>
+
+      {walletMessage && <p className="notice container" role="status">{walletMessage}</p>}
+      {purchaseMessage && !selectedEvent && (
+        <p className="notice container" role="status">
+          {purchaseMessage} {transactionHash && (
+            <a href={`https://sepolia.etherscan.io/tx/${transactionHash}`} target="_blank" rel="noreferrer">
+              View transaction
+            </a>
+          )}
+        </p>
+      )}
 
       {activePage === "events" && (
         <>
@@ -525,7 +414,7 @@ async function handleVerifyTicket() {
 
             <div className="section-heading">
               <div>
-                <h2>UPCOMING <span>EVENTS</span></h2>
+                <h2>EXPLORE <span>EVENTS</span></h2>
                 <p>Find your next moment worth remembering.</p>
               </div>
               <div className="search-box">
@@ -539,48 +428,21 @@ async function handleVerifyTicket() {
               </div>
             </div>
 
-            <div className="filters">
-              {categories.map((item) => (
-                <button
-                  key={item}
-                  className={category === item ? "filter active" : "filter"}
-                  onClick={() => setCategory(item)}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-
             <div className="event-grid">
               {filteredEvents.map((event) => (
                 <article className="event-card" key={event.id}>
-                  <div className="event-image-wrap">
-                    <img src={event.image} alt={event.title} />
-                    <span className="category-badge">{event.category}</span>
-                    {event.featured && (
-                      <span className="featured-badge">
-                        <Zap size={13} fill="currentColor" />
-                        FEATURED
-                      </span>
-                    )}
-                  </div>
-
                   <div className="event-info">
-                    <div className="event-meta">
-                      <span><CalendarDays size={15} /> {event.date}</span>
-                      <span><MapPin size={15} /> {event.location}</span>
-                    </div>
-
+                    <span className="section-label">EVENT #{event.id}</span>
                     <h3>{event.title}</h3>
 
                     <div className="event-bottom">
                       <div className="price">
-                        <small>STARTING FROM</small>
+                        <small>{event.available === 0n ? "SOLD OUT" : `${event.available} TICKETS LEFT`}</small>
                         <strong>{event.price} <span>ETH</span></strong>
                       </div>
                       <button
                         className="card-arrow"
-                        onClick={() => setSelectedEvent(event)}
+                        onClick={() => { setPurchaseMessage(""); setTransactionHash(""); setSelectedEvent(event); }}
                         aria-label={`View ${event.title}`}
                       >
                         <ArrowUpRight size={23} />
@@ -591,19 +453,19 @@ async function handleVerifyTicket() {
               ))}
             </div>
 
-            {filteredEvents.length === 0 && (
+            {eventsLoading ? (
+              <p role="status">Loading Sepolia events…</p>
+            ) : eventsError ? (
+              <div className="empty-state">
+                <h3>Unable to load events</h3>
+                <p role="alert">{eventsError}</p>
+                <button onClick={refreshEvents}>Try again</button>
+              </div>
+            ) : filteredEvents.length === 0 && (
               <div className="empty-state">
                 <Search size={35} />
-                <h3>No events found</h3>
-                <p>Try another search or category.</p>
-                <button
-                  onClick={() => {
-                    setSearch("");
-                    setCategory("All Events");
-                  }}
-                >
-                  Clear filters
-                </button>
+                <h3>{events.length ? "No matching events" : "No events published"}</h3>
+                {events.length > 0 && <button onClick={() => setSearch("")}>Clear search</button>}
               </div>
             )}
           </section>
@@ -628,7 +490,7 @@ async function handleVerifyTicket() {
                 <div className="feature-card">
                   <CheckCircle2 />
                   <h3>Ticket Verification</h3>
-                  <p>Check ticket validity and prevent duplicate check-ins.</p>
+                  <p>Check which wallet owns a ticket and whether it has been used.</p>
                 </div>
               </div>
             </div>
@@ -641,50 +503,42 @@ async function handleVerifyTicket() {
           <span className="section-label">YOUR DIGITAL COLLECTION</span>
           <h1>MY <span>TICKETS</span></h1>
           {!walletAddress ? (
-  <div className="placeholder-card">
-    <Ticket size={48} />
-    <h2>Please connect your wallet</h2>
-    <p>Connect MetaMask to view your tickets.</p>
-    <button className="primary-btn" onClick={connectWallet}>
-      Connect Wallet
-    </button>
-  </div>
-) : ticketsLoading ? (
-  <div className="placeholder-card">
-    <h2>Loading your tickets...</h2>
-    <p>Reading ticket information from Sepolia Blockchain.</p>
-  </div>
-) : myTickets.length === 0 ? (
-  <div className="placeholder-card">
-    <Ticket size={48} />
-    <h2>No tickets found</h2>
-    <p>You haven't purchased any tickets yet.</p>
-    <button
-      className="primary-btn"
-      onClick={() => navigate("events")}
-    >
-      Explore Events <ArrowRight size={18} />
-    </button>
-  </div>
-) : (
-  <div className="my-tickets-list">
-    {myTickets.map((ticket) => (
-      <div className="placeholder-card" key={ticket.id}>
-        <Ticket size={40} />
-
-        <h2>{ticket.eventName}</h2>
-
-        <p>Ticket ID: #{ticket.id}</p>
-        <p>Event ID: #{ticket.eventId}</p>
-        <p>Price: {ticket.price} SepoliaETH</p>
-
-        <p>
-          Status: {ticket.used ? "Used" : "Valid"}
-        </p>
-      </div>
-    ))}
-  </div>
-)}
+            <div className="placeholder-card">
+              <Ticket size={48} />
+              <h2>Connect your wallet</h2>
+              <p>Connect MetaMask to view tickets owned by your account.</p>
+              <button className="primary-btn" onClick={connectWallet} disabled={connecting}>
+                Connect Wallet
+              </button>
+            </div>
+          ) : ticketsLoading ? (
+            <p role="status">Loading your tickets from Sepolia…</p>
+          ) : ticketsError ? (
+            <div className="placeholder-card">
+              <p role="alert">{ticketsError}</p>
+              <button className="primary-btn" onClick={refreshTickets}>Try again</button>
+            </div>
+          ) : myTickets.length === 0 ? (
+            <div className="placeholder-card">
+              <Ticket size={48} />
+              <h2>No tickets found</h2>
+              <button className="primary-btn" onClick={() => navigate("events")}>
+                Explore Events <ArrowRight size={18} />
+              </button>
+            </div>
+          ) : (
+            <div className="event-grid">
+              {myTickets.map((ticket) => (
+                <article className="event-card event-info" key={ticket.id}>
+                  <Ticket size={24} />
+                  <h2>{ticket.eventName}</h2>
+                  <p>Ticket ID: #{ticket.id}</p>
+                  <p>Event ID: #{ticket.eventId}</p>
+                  <p>Status: {ticket.used ? "Used" : "Valid"}</p>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -695,50 +549,37 @@ async function handleVerifyTicket() {
           <div className="placeholder-card">
             <ShieldCheck size={48} />
             <h2>Verify ticket authenticity.</h2>
-            <p>
-              Ticket ID verification will be connected
-              to the Solidity smart contract.
-            </p>
-            <div className="verify-preview">
-  <input
-    type="text"
-    inputMode="numeric"
-    placeholder="Enter Ticket ID"
-    value={verifyTicketId}
-    onChange={(e) => setVerifyTicketId(e.target.value)}
-  />
+            <p>Enter a ticket ID to read its owner and usage status from Sepolia.</p>
+            <form className="verify-preview" onSubmit={handleVerifyTicket}>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder="Enter Ticket ID"
+                aria-label="Ticket ID"
+                value={verifyTicketId}
+                disabled={verifyLoading}
+                onChange={(event) => {
+                  setVerifyTicketId(event.target.value);
+                  setVerifyResult(null);
+                }}
+              />
+              <button type="submit" disabled={verifyLoading}>
+                {verifyLoading ? "Verifying…" : "Verify"}
+              </button>
+            </form>
 
-  <button
-    onClick={handleVerifyTicket}
-    disabled={verifyLoading}
-  >
-    {verifyLoading ? "Verifying..." : "Verify"}
-  </button>
-</div>
-
-{verifyResult && (
-  <div className="verify-result">
-    {!verifyResult.found ? (
-      <h3>❌ Ticket Not Found</h3>
-    ) : (
-      <>
-        <h3>
-          {verifyResult.used
-            ? "⚠️ Ticket Already Used"
-            : "✅ Valid Ticket"}
-        </h3>
-
-        <p>Ticket ID: #{verifyResult.id}</p>
-        <p>Event: {verifyResult.eventName}</p>
-        <p>Owner: {verifyResult.buyer}</p>
-        <p>
-          Status: {verifyResult.used ? "Used" : "Valid"}
-        </p>
-      </>
-    )}
-  </div>
-)}
-            
+            {verifyResult && (
+              <div className="verify-result" role="status">
+                <h3>{verifyResult.status}</h3>
+                {verifyResult.buyer && (
+                  <>
+                    <p>Ticket ID: #{verifyResult.id}</p>
+                    <p>Event: {verifyResult.eventName}</p>
+                    <p>Owner: {verifyResult.buyer}</p>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -762,36 +603,34 @@ async function handleVerifyTicket() {
       {selectedEvent && (
         <div
           className="modal-backdrop"
-          onClick={() => setSelectedEvent(null)}
+          onClick={closeEvent}
         >
-          <div
+          <dialog
+            ref={modal}
             className="event-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={selectedEvent.title}
-            onClick={(e) => e.stopPropagation()}
+            aria-labelledby="event-title"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) closeEvent();
+              event.stopPropagation();
+            }}
+            onCancel={(event) => {
+              event.preventDefault();
+              closeEvent();
+            }}
           >
             <button
               className="modal-close"
-              onClick={() => setSelectedEvent(null)}
+              onClick={closeEvent}
               aria-label="Close"
+              disabled={buying}
             >
               <X />
             </button>
 
-            <img
-              className="modal-image"
-              src={selectedEvent.image}
-              alt={selectedEvent.title}
-            />
-
             <div className="modal-body">
-              <span className="section-label">
-                {selectedEvent.category.toUpperCase()} EVENT
-              </span>
-              <h2>{selectedEvent.title}</h2>
-              <p><CalendarDays size={17} /> {selectedEvent.date}</p>
-              <p><MapPin size={17} /> {selectedEvent.location}</p>
+              <span className="section-label">EVENT #{selectedEvent.id}</span>
+              <h2 id="event-title">{selectedEvent.title}</h2>
+              <p>Tickets available: {selectedEvent.available.toString()}</p>
 
               <div className="modal-price">
                 <span>PRICE PER TICKET</span>
@@ -801,14 +640,23 @@ async function handleVerifyTicket() {
               <button
                 className="primary-btn modal-buy"
                 onClick={() => buyTicket(selectedEvent)}
+                disabled={buying || selectedEvent.available === 0n}
               >
-                Buy Ticket <ArrowUpRight size={19} />
+                {buying ? "Processing…" : selectedEvent.available === 0n ? "Sold Out" : "Buy Ticket"}
+                <ArrowUpRight size={19} />
               </button>
               <small className="demo-note">
-                Demo UI — blockchain payment not connected yet.
+                Payment uses Sepolia test ETH. MetaMask will ask for confirmation.
               </small>
+              {purchaseMessage && (
+                <p role="status">{purchaseMessage} {transactionHash && (
+                  <a href={`https://sepolia.etherscan.io/tx/${transactionHash}`} target="_blank" rel="noreferrer">
+                    View transaction
+                  </a>
+                )}</p>
+              )}
             </div>
-          </div>
+          </dialog>
         </div>
       )}
     </div>

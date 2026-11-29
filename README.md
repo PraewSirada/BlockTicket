@@ -1,16 +1,47 @@
-# React + Vite
+# BlockTicket
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+เว็บแอปตัวอย่างสำหรับเลือกอีเวนต์ ซื้อบัตร และตรวจสอบสถานะบัตรผ่าน Smart Contract บน Ethereum Sepolia Testnet
 
-Currently, two official plugins are available:
+## วิธีเปิดโปรเจกต์
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+ใช้ Node.js 24 และ npm จากนั้นแตก ZIP และเปิดเทอร์มินัลในโฟลเดอร์ `blockchain-ticket-project`
 
-## React Compiler
+```sh
+npm ci
+npm run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+เปิด URL ที่ Vite แสดงในเทอร์มินัล ปกติคือ `http://localhost:5173` การดูอีเวนต์และตรวจบัตรใช้การเชื่อมต่ออินเทอร์เน็ต ส่วนการซื้อและหน้า My Tickets ใช้ MetaMask หากต้องการซื้อ ให้เลือก Sepolia และเตรียม test ETH สำหรับค่าบัตรและค่า gas
 
-## Expanding the ESLint configuration
+## ลำดับสาธิต
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+1. เปิด **Explore Events** แล้วค้นหา `NEON` การ์ดแสดงชื่อ ราคา และจำนวนบัตรจากสัญญา
+2. เปิด **Verify Ticket** แล้วใส่ `1` บัตรนี้ถูกใช้แล้วเมื่อทดสอบวันที่ 29 พฤศจิกายน 2026 ลองใส่ `0` เพื่อดูการตรวจรูปแบบ และ `999999` เพื่อดูกรณีไม่พบบัตร
+3. กด **Connect Wallet** แล้วเลือกบัญชี MetaMask บน Sepolia เปิด **My Tickets** เพื่อดูบัตรของบัญชีที่เชื่อมต่อ
+4. หากต้องการสาธิตธุรกรรมจริง ให้เปิดการ์ดอีเวนต์ กด **Buy Ticket** และตรวจราคากับรายละเอียดใน MetaMask ก่อนยืนยัน รอให้แอปแสดงผลยืนยัน จากนั้นเปิด **My Tickets** และนำ Ticket ID ไปตรวจใน **Verify Ticket**
+5. ใช้ **View transaction** เพื่อเปิดธุรกรรมบน Sepolia Etherscan
+
+## โครงสร้างและการเชื่อมต่อ
+
+- `src/App.jsx` จัดการหน้าจอ การอ่านข้อมูล และการซื้อบัตร
+- `src/contract.js` ระบุที่อยู่สัญญา เครือข่าย และ RPC
+- `src/abi/BlockTicket.json` คือ ABI ที่ใช้เรียกสัญญาที่ deploy แล้ว
+- Frontend ใช้ React, Vite, ethers และ Lucide
+- Chain ID คือ `11155111` และ [ดูสัญญาบน Sepolia Etherscan](https://sepolia.etherscan.io/address/0x1a761811A5dB4784dfE41d245d42F08F0BAFA2B2)
+- หาก RPC เริ่มต้นใช้งานไม่ได้ ให้ตั้ง `VITE_SEPOLIA_RPC_URL` ใน `.env.local` เป็น Sepolia RPC ที่รองรับ CORS แล้วเริ่ม Vite ใหม่ ค่านี้จะอยู่ในโค้ดฝั่งเบราว์เซอร์ จึงควรใช้ endpoint ที่เปิดเผยได้
+
+แอปส่งมอบเป็น Frontend พร้อม ABI สำหรับสัญญาที่ deploy อยู่แล้ว ไฟล์ต้นฉบับ Solidity ไม่ได้อยู่ในโปรเจกต์ที่ได้รับ หน้า Verify อ่านสถานะที่บันทึกอยู่ ส่วนการสร้างอีเวนต์และการเช็กอินเป็นคำสั่งของเจ้าของสัญญาและอยู่นอกขั้นตอนใช้งานบนเว็บนี้
+
+## การตรวจสอบก่อนส่ง
+
+```sh
+npm run lint
+npm run build
+npm run preview
+```
+
+ผ่านการทดสอบใน Chrome กับ Sepolia จริงสำหรับการโหลดอีเวนต์ เปิดหน้าซื้อ ตรวจบัตรที่ใช้แล้ว ตรวจกรณีไม่พบบัตร และเปิดหน้าบัตรก่อนเชื่อมกระเป๋า
+
+ตรวจพบสัญญาที่ deploy อยู่แล้วและอ่านรายการอีเวนต์กับบัตรจาก Sepolia ได้ การจำลองซื้อด้วย `eth_call` สำเร็จ การตรวจนี้ไม่มีการเซ็นหรือส่งธุรกรรมจาก MetaMask
+
+ZIP มีซอร์สโค้ด ไฟล์ล็อก dependencies และโฟลเดอร์ `dist/` ที่ build แล้ว
